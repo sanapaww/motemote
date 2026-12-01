@@ -36,6 +36,14 @@ function subtractRanges(intervals, cuts) {
     return parts;
   }), intervals);
 }
+function clearRecordedTime(db, ranges) {
+  db.sessions = db.sessions.flatMap(session => {
+    const intervals = subtractRanges(session.intervals, ranges);
+    if (!intervals.length) return [];
+    const ms = intervalTotal(intervals);
+    return ms === session.ms ? [session] : [{ ...session, intervals, ms, start: intervals[0][0], end: intervals.at(-1)[1] }];
+  });
+}
 const compactTime = ms => ms < 1000 ? '‹1s' :
   duration(ms, ms < minute).replace(' h', 'h').replace(' min', 'm').replace(' s', 's');
 
@@ -114,7 +122,8 @@ function timeGrid(db, day, entries, showSessions) {
       }).join('')}
     </div>
     ${btn(icon('plus') + ' log time', 'manual', 'data-wide')}
-    <p class="grid-help muted">hold a task to quick log. select a filled cell to clear it.</p>
+    ${btn('select', 'start-cell-selection', `data-wide aria-pressed="false" aria-controls="cell-selection" ${entries.length ? '' : 'disabled'}`)}
+    <p class="grid-help muted">hold a task to quick log. use select to clear several cells.</p>
     <details class="session-list" ${showSessions ? 'open' : ''}><summary>recorded sessions</summary>
       <div class="legend">${db.subjects.filter(s => active.has(s.id)).map(s => `<span>${dot(s.color)}${html(s.name)}</span>`).join('')}</div>
       ${entries.length ? [...groupSessions(entries)].map(([session, hits]) => {
@@ -327,7 +336,7 @@ export function renderEvents(db) {
 }
 
 export function plannerActions(ctx) {
-  const { get, save, modal, confirm, notify, render, go, view, isSuspended, paintQuickLog, closeModal } = ctx;
+  const { get, save, modal, confirm, notify, render, go, view, isSuspended, paintQuickLog, paintCellSelection, stopCellSelection, closeModal } = ctx;
   const subjectOptions = () => get().subjects.map(s => [s.id, s.name]);
   function taskForm(id, subject) {
     const db = get();
@@ -573,12 +582,40 @@ export function plannerActions(ctx) {
     'manual-range': (start, end) => manualForm(undefined, start, end),
     'manual-edit': el => manualForm(el.dataset.id, undefined, undefined, el.dataset.ranges),
     'quick-log-task': el => {
+      stopCellSelection();
       view.quickTask = el.dataset.id;
       if (el.closest('dialog')) closeModal();
       paintQuickLog();
     },
     'quick-log-range': quickLog,
     'quick-log-cell': el => quickLog(Number(el.dataset.slot), Number(el.dataset.slot) + 10),
+    'toggle-grid-cell': el => {
+      if (!el.dataset.ranges) return;
+      const { slot } = el.dataset;
+      if (!view.selectedCells.delete(slot)) view.selectedCells.add(slot);
+      paintCellSelection();
+    },
+    'select-grid-range': (start, end) => {
+      const left = slotOrder(start);
+      const right = left + end - start;
+      for (const cell of document.querySelectorAll('.time-cell.filled')) {
+        const position = slotOrder(cell.dataset.slot);
+        if (position >= left && position < right) view.selectedCells.add(cell.dataset.slot);
+      }
+      paintCellSelection();
+    },
+    'clear-selected-cells': () => {
+      const count = view.selectedCells.size;
+      if (!count) return;
+      const label = count === 1 ? '1 cell' : `${count} cells`;
+      confirm(`clear ${label}?`, 'only the recorded time inside the selected cells will be removed.', () => {
+        const ranges = [...document.querySelectorAll('.time-cell.filled[aria-pressed="true"]')]
+          .flatMap(cell => JSON.parse(cell.dataset.ranges));
+        clearRecordedTime(get(), ranges);
+        stopCellSelection();
+        save(`${label} cleared.`);
+      }, 'clear selected');
+    },
     'cell-sessions': el => {
       const db = get();
       const ids = el.dataset.id.split(',');
@@ -611,14 +648,7 @@ export function plannerActions(ctx) {
       save('session deleted.');
     }, 'delete session'),
     'clear-cell': el => confirm('clear this cell?', 'only the recorded time inside this cell will be removed.', () => {
-      const ranges = JSON.parse(el.dataset.ranges);
-      const db = get();
-      db.sessions = db.sessions.flatMap(session => {
-        const intervals = subtractRanges(session.intervals, ranges);
-        if (!intervals.length) return [];
-        const ms = intervalTotal(intervals);
-        return ms === session.ms ? [session] : [{ ...session, intervals, ms, start: intervals[0][0], end: intervals.at(-1)[1] }];
-      });
+      clearRecordedTime(get(), JSON.parse(el.dataset.ranges));
       save('cell cleared.');
     }, 'clear this cell'),
     'open-timer': () => showTimer(),

@@ -11,11 +11,12 @@ const toast = document.querySelector('#toast');
 const masthead = document.querySelector('.masthead');
 const timerDock = document.querySelector('#timer-dock');
 const quickDock = document.querySelector('#quick-log');
+const selectionDock = document.querySelector('#cell-selection');
 const routes = ['today', 'calendar', 'journal', 'd-day', 'insights'];
 const calendarDay = dayKey();
 const view = {
   route: 'today', day: calendarDay, showBacklog: false, journalPage: 1,
-  timerTask: '', showSessions: false, quickTask: '',
+  timerTask: '', showSessions: false, quickTask: '', selectingCells: false, selectedCells: new Set(),
   month: calendarDay.slice(0, 7) + '-01', calendarDay, calendarMode: 'tasks', calendarExpanded: false,
   insight: { period: 'week', offset: 0, subject: '', bucket: '', detailDay: '', detailPage: 1, showAll: false },
   admin: {
@@ -80,7 +81,7 @@ function save(message, rerender = true) {
 const isSuspended = () => db.accounts.find(account => account.id === db.studentId)?.status === 'suspended';
 const suspendedActions = new Set([
   'task', 'task-status', 'save-task-status', 'move-task', 'edit-subject', 'manual', 'manual-edit', 'cell-sessions', 'add-interval', 'remove-interval',
-  'delete-session', 'clear-cell', 'quick-log-task', 'start-timer', 'event', 'delete-event',
+  'delete-session', 'clear-cell', 'start-cell-selection', 'clear-selected-cells', 'quick-log-task', 'start-timer', 'event', 'delete-event',
 ]);
 const validDay = date => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(at(date)) && dayKey(at(date)) === date;
 
@@ -97,6 +98,33 @@ function paintQuickLog() {
     const title = quickDock.querySelector('strong');
     if (title.textContent !== task.title) title.textContent = task.title;
   }
+}
+function stopCellSelection() {
+  view.selectingCells = false;
+  view.selectedCells.clear();
+  paintCellSelection();
+}
+function paintCellSelection() {
+  if (view.route !== 'today' || isSuspended()) {
+    view.selectingCells = false;
+    view.selectedCells.clear();
+  }
+  const active = view.selectingCells;
+  selectionDock.hidden = !active;
+  document.body.toggleAttribute('data-select-cells', active);
+  main.querySelector('[data-action="start-cell-selection"]')?.setAttribute('aria-pressed', String(active));
+  const filled = [...main.querySelectorAll('.time-cell.filled')];
+  const available = new Set(filled.map(cell => cell.dataset.slot));
+  for (const slot of view.selectedCells) if (!available.has(slot)) view.selectedCells.delete(slot);
+  for (const cell of filled) {
+    if (active) cell.setAttribute('aria-pressed', String(view.selectedCells.has(cell.dataset.slot)));
+    else cell.removeAttribute('aria-pressed');
+  }
+  const count = view.selectedCells.size;
+  const status = selectionDock.querySelector('strong');
+  const text = `${count} selected`;
+  if (status.textContent !== text) status.textContent = text;
+  selectionDock.querySelector('[data-action="clear-selected-cells"]').disabled = !count;
 }
 
 function renderTimerDock() {
@@ -137,6 +165,7 @@ function render(action, value) {
   };
   main.innerHTML = notices.join('') + pages[route]();
   paintQuickLog();
+  paintCellSelection();
   if (isSuspended() && !activeSection) {
     main.querySelectorAll('button[data-action], [data-day-field]').forEach(control => {
       if (control.matches('[data-day-field]')) control.readOnly = true;
@@ -164,7 +193,10 @@ function handleRoute() {
     view.admin.entity = view.admin.section === 'activity' ? '' : id ?? '';
   }
   if (view.route === 'journal') view.journalPage = 1;
-  if (view.route !== 'today' || view.day !== previousDay) view.quickTask = '';
+  if (view.route !== 'today' || view.day !== previousDay) {
+    view.quickTask = '';
+    stopCellSelection();
+  }
   if (dialog.open) {
     modalOrigin = null;
     dialog.close();
@@ -210,16 +242,25 @@ function modal(title, content, submit, settings = {}) {
 function confirm(title, message, action, label) {
   modal(title, `<p>${html(message)}</p>`, action, { submit: label, danger: true });
 }
-const context = { get: () => db, save, notify, modal, confirm, render, go, view, isSuspended, paintQuickLog, closeModal: () => dialog.close() };
+const context = { get: () => db, save, notify, modal, confirm, render, go, view, isSuspended, paintQuickLog, paintCellSelection, stopCellSelection, closeModal: () => dialog.close() };
 const actions = {
   ...plannerActions(context),
   ...insightActions(context),
   ...adminActions(context),
   'close-modal': () => dialog.close(),
   'stop-quick-log': () => { view.quickTask = ''; paintQuickLog(); },
+  'start-cell-selection': () => {
+    if (view.selectingCells) return stopCellSelection();
+    view.quickTask = '';
+    paintQuickLog();
+    view.selectingCells = true;
+    paintCellSelection();
+  },
+  'stop-cell-selection': stopCellSelection,
   'jump-today': () => { midnight = false; go('today'); },
   reset: () => confirm('reset demo data?', 'all changes and any active timer in this browser will be replaced with the original example.', () => {
     db = demo();
+    stopCellSelection();
     view.timerTask = '';
     view.insight.subject = '';
     view.insight.offset = 0;
@@ -230,8 +271,8 @@ const actions = {
   }, 'reset demo'),
 };
 bindTimeGrid(main, (start, end) => {
-  if (!isSuspended()) actions[view.quickTask ? 'quick-log-range' : 'manual-range'](start, end);
-}, () => Boolean(view.quickTask));
+  if (!isSuspended()) actions[view.selectingCells ? 'select-grid-range' : view.quickTask ? 'quick-log-range' : 'manual-range'](start, end);
+}, () => view.selectingCells || Boolean(view.quickTask));
 bindTaskHold(main, task => {
   if (!isSuspended()) actions['quick-log-task'](task);
 }, cell => {
@@ -253,6 +294,11 @@ document.addEventListener('click', event => {
   }
   const el = event.target.closest('[data-action]');
   if (!el || el.disabled) return;
+  if (view.selectingCells && el.matches('.time-cell')) {
+    event.preventDefault();
+    actions['toggle-grid-cell'](el);
+    return;
+  }
   if (view.quickTask && el.matches('.time-cell')) {
     event.preventDefault();
     actions['quick-log-cell'](el);
@@ -267,7 +313,9 @@ document.addEventListener('click', event => {
   actions[action]?.(el);
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && view.quickTask && !dialog.open) actions['stop-quick-log']();
+  if (event.key !== 'Escape' || dialog.open) return;
+  if (view.selectingCells) stopCellSelection();
+  else if (view.quickTask) actions['stop-quick-log']();
 });
 document.addEventListener('change', event => {
   const el = event.target;
