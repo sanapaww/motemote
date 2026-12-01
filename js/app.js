@@ -240,7 +240,7 @@ function modal(title, content, submit, settings = {}) {
     dialog.querySelector('[data-action="close-modal"]')).focus();
 }
 function confirm(title, message, action, label) {
-  modal(title, `<p>${html(message)}</p>`, action, { submit: label, danger: true });
+  modal(title, `<p>${html(message)}</p>`, action, { submit: label, danger: true, variant: 'confirmation' });
 }
 const context = { get: () => db, save, notify, modal, confirm, render, go, view, isSuspended, paintQuickLog, paintCellSelection, stopCellSelection, closeModal: () => dialog.close() };
 const actions = {

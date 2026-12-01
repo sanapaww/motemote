@@ -457,6 +457,7 @@ dialog::backdrop { background: #25252543; }
 .dialog-body { padding: var(--s4) var(--s5); display: grid; gap: var(--s3); }
 .dialog-actions { padding: 0 var(--s5) var(--s5); display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); }
 .dialog-actions > div { display: flex; flex-wrap: wrap; gap: .4rem; }
+dialog[data-variant="confirmation"] .dialog-actions .button { border-radius: var(--pill); }
 .interval-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: .42rem; padding: .6rem 0; border-top: 1px solid var(--soft-line); }
 .interval-fields input { font-size: .82rem; }
 dialog[data-variant="session"] .interval-fields { grid-template-columns: minmax(0, 1fr) auto; gap: .7rem .4rem; }
