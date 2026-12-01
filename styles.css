@@ -184,8 +184,8 @@ button.task-mark:active:not(:disabled) { background: var(--button-pressed); }
 .notes-block { position: relative; margin-top: 39px; background: var(--wash); padding: 15px 12px 30px; border-radius: 12px; }
 .notes-block label, .review-block label { display: block; font-size: .93rem; font-weight: 540; margin-bottom: .28rem; }
 .note-clip { position: absolute; top: 27px; right: 20px; color: #969696; pointer-events: none; }
-textarea { min-height: 63px; resize: vertical; }
-.notes-block textarea, .review-block textarea { display: block; font-size: .8rem; resize: none; field-sizing: content; max-height: 15rem; }
+textarea { min-height: 63px; resize: none; field-sizing: content; max-height: 15rem; }
+.notes-block textarea, .review-block textarea { display: block; font-size: .8rem; }
 .notes-block textarea { min-height: 58px; border-radius: 16px; padding: 12px 36px 12px 16px; }
 .review-block { margin-top: 20px; padding: 0 var(--s3); }
 .review-field { display: grid; gap: .3rem; padding: .7rem 1rem; border: 1px solid var(--line); border-radius: 16px; }
@@ -445,6 +445,10 @@ select:disabled { cursor: default; }
 input[type="color"] { min-height: 42px; padding: .27rem; cursor: pointer; }
 .field { display: grid; align-content: start; gap: .3rem; min-width: 0; font-size: var(--sm); font-weight: 680; }
 .field input, .field textarea, .field select, .inline-field select { font-weight: 480; }
+.task-subject-field { display: grid; gap: .45rem; }
+.task-subject-field > .button { justify-self: start; min-height: 34px; }
+.inline-subject { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; min-width: 0; margin: 0; padding: .6rem .7rem .75rem; border: 1px solid var(--line); border-radius: var(--r2); }
+.inline-subject legend { padding-inline: .25rem; font-size: var(--sm); color: var(--muted); }
 .form-help { font-size: var(--sm); color: var(--muted); }
 .form-context { font-weight: 720; overflow-wrap: anywhere; }
 .form-error { color: var(--danger); background: #fcebed; border: 1px solid #f1d7dc; padding: .5rem .65rem; border-radius: var(--r1); font-size: .9rem; }

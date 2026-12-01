@@ -337,15 +337,28 @@ export function renderEvents(db) {
 
 export function plannerActions(ctx) {
   const { get, save, modal, confirm, notify, render, go, view, isSuspended, paintQuickLog, paintCellSelection, stopCellSelection, closeModal } = ctx;
-  const subjectOptions = () => get().subjects.map(s => [s.id, s.name]);
+  function subjectValues(db, name, color, id) {
+    name = required(name, 'a subject name');
+    if (db.subjects.some(s => s.id !== id && s.name.toLowerCase() === name.toLowerCase())) throw Error('a subject with this name already exists.');
+    return { name, color };
+  }
+
   function taskForm(id, subject) {
     const db = get();
     const existing = taskOf(db, id);
     const originalDay = existing?.day;
+    const lockedSubject = existing && (db.sessions.some(s => s.taskId === id) || db.timer?.taskId === id);
+    const subjects = db.subjects.map(s => [s.id, s.name]);
     modal(existing ? 'edit task' : 'add task',
       formInput('title', 'task name', existing?.title, 'required maxlength="160"') +
-      formSelect('subject', 'subject', subjectOptions(), existing?.subjectId ?? subject,
-        existing && (db.sessions.some(s => s.taskId === id) || db.timer?.taskId === id) ? 'disabled' : '') +
+      `<div class="task-subject-field"><div id="existing-task-subject">${formSelect('subject', 'subject', subjects, existing?.subjectId ?? subject, lockedSubject ? 'disabled' : 'required')}</div>
+      ${lockedSubject ? '' : `<fieldset id="new-task-subject" class="inline-subject" hidden disabled>
+        <legend>new subject</legend>
+        ${formInput('new-subject-name', 'subject name', '', 'required maxlength="70"')}
+        ${formInput('new-subject-color', 'subject color', colors[subjects.length % colors.length], 'type="color"')}
+      </fieldset>
+      ${btn('add subject', 'toggle-task-subject', 'aria-expanded="false" aria-controls="new-task-subject"')}`}
+      </div>` +
       formInput('day', 'assigned date', existing ? originalDay : view.day, 'type="date"') +
       `<p class="form-help">leave the date empty to keep the task unscheduled. changing a date keeps the earlier sheet and recorded time.</p>` +
       formSelect('status', 'status', Object.entries(statuses).map(([key, [, label]]) => [key, label]), existing?.status ?? 'todo') +
@@ -355,12 +368,15 @@ export function plannerActions(ctx) {
         const date = clean(values.day) || null;
         if (date && !isoDate(date)) throw Error('choose a valid date.');
         const title = required(values.title, 'a task name');
-        const subjectId = values.subject ?? existing?.subjectId;
-        if (!subjectOf(db, subjectId)) throw Error('choose a subject.');
+        const newSubject = values['new-subject-name'] !== undefined
+          ? { id: uid(), ...subjectValues(db, values['new-subject-name'], values['new-subject-color']) } : null;
+        const subjectId = newSubject?.id ?? values.subject ?? existing?.subjectId;
+        if (!newSubject && !subjectOf(db, subjectId)) throw Error('choose a subject.');
         if (existing) reassign(task, date);
         else task.day = date;
         Object.assign(task, { title, subjectId, result: clean(values.result) });
         setTaskStatus(task, values.status);
+        if (newSubject) db.subjects.push(newSubject);
         if (!existing) db.tasks.push(task);
         save(existing && date !== originalDay ? 'task rescheduled.' : existing ? 'task updated.' : 'task added.');
       }, {
@@ -415,10 +431,9 @@ export function plannerActions(ctx) {
     const subject = subjectOf(db, id);
     modal(subject ? 'edit subject' : 'add subject', formInput('name', 'subject name', subject?.name, 'required maxlength="70"') +
       formInput('color', 'subject color', subject?.color ?? colors[db.subjects.length % colors.length], 'type="color"'), values => {
-      const name = required(values.name, 'a subject name');
-      if (db.subjects.some(s => s.id !== id && s.name.toLowerCase() === name.toLowerCase())) throw Error('a subject with this name already exists.');
-      if (subject) Object.assign(subject, { name, color: values.color });
-      else db.subjects.push({ id: uid(), name, color: values.color });
+      const fields = subjectValues(db, values.name, values.color, id);
+      if (subject) Object.assign(subject, fields);
+      else db.subjects.push({ id: uid(), ...fields });
       save(subject ? 'subject updated.' : 'subject added.');
     });
   }
@@ -551,6 +566,17 @@ export function plannerActions(ctx) {
   }
   return {
     task: el => taskForm(el.dataset.id, el.dataset.subject),
+    'toggle-task-subject': el => {
+      const draft = el.form.querySelector('#new-task-subject');
+      const existing = el.form.querySelector('#existing-task-subject');
+      const show = draft.hidden;
+      draft.hidden = draft.disabled = !show;
+      existing.hidden = existing.querySelector('select').disabled = show;
+      el.textContent = show ? 'use existing subject' : 'add subject';
+      el.setAttribute('aria-expanded', String(show));
+      el.form.querySelector('#form-error').hidden = true;
+      (show ? draft.querySelector('input') : existing.querySelector('select')).focus();
+    },
     'task-status': el => statusMenu(el.dataset.id),
     'save-task-status': el => saveStatus(el.dataset.id, el.dataset.value),
     'move-task': el => moveForm(el.dataset.id),
