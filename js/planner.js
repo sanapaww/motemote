@@ -10,6 +10,19 @@ const idAttr = id => `data-id="${html(id)}"`;
 const isoDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(at(value)) && dayKey(at(value)) === value;
 const weekStart = day => shift(day, -(new Date(at(day, '12:00')).getDay() + 6) % 7);
 const timerChoices = db => assigned(db, dayKey()).filter(pending);
+
+function taskPicker(db, choices, { name, label, selected, change, disabled = false, linkedId }) {
+  return `<fieldset class="task-picker" ${disabled ? 'disabled' : ''}>
+    <legend>${label}</legend>
+    <div class="task-choices">${choices.map(task => {
+      const subject = subjectOf(db, task.subjectId);
+      return `<label class="task-choice">
+        <input type="radio" name="${name}" value="${html(task.id)}" ${change ? `data-change="${change}"` : 'required'} ${selected === task.id ? 'checked' : ''}>
+        ${dot(subject.color)}<span><strong>${html(task.title)}</strong><small>${html(subject.name)}${task.id === linkedId ? ' · linked to this session' : ''}</small></span>
+      </label>`;
+    }).join('')}</div>
+  </fieldset>`;
+}
 const marks = { todo: '', progress: '△', done: '○', cancelled: '×', moved: icon('right', 24) };
 const slotOrder = slot => (Number(slot) + 1080) % 1440;
 const compactTime = ms => ms < 1000 ? '‹1s' :
@@ -36,16 +49,8 @@ function clockPanel(db, timerTask, readOnly) {
   const selected = choices.some(t => t.id === timerTask) ? timerTask : '';
   return `<div class="timer-panel">
     ${timer ? `<p class="timer-task">${html(task.title)}<span class="sr-only"> · ${paused ? 'paused' : 'running'}</span></p>` :
-      choices.length ? `<fieldset class="timer-picker" ${readOnly ? 'disabled' : ''}>
-        <legend>today’s tasks</legend>
-        <div class="timer-choices">${choices.map(t => {
-          const subject = subjectOf(db, t.subjectId);
-          return `<label class="timer-choice">
-            <input type="radio" name="timer-task" value="${html(t.id)}" data-change="timer-task" ${selected === t.id ? 'checked' : ''}>
-            ${dot(subject.color)}<span><strong>${html(t.title)}</strong><small>${html(subject.name)}</small></span>
-          </label>`;
-        }).join('')}</div>
-      </fieldset>` : empty('no unfinished tasks today', 'add a task to today’s sheet to start a session.')}
+      choices.length ? taskPicker(db, choices, { name: 'timer-task', label: 'today’s tasks', selected, change: 'timer-task', disabled: readOnly }) :
+        empty('no unfinished tasks today', 'add a task to today’s sheet to start a session.')}
     <output id="timer-clock" class="${paused ? 'paused' : ''}" aria-label="active study duration">${timer ? clock(intervalTotal(openIntervals(timer))) : '00:00'}</output>
     <div class="timer-controls">
       ${timer ? `${readOnly ? '' : btn(paused ? 'start again' : 'pause', paused ? 'resume-timer' : 'pause-timer', 'data-variant="outline"')}${dark('stop!', 'finish-timer')}` :
@@ -405,20 +410,22 @@ export function plannerActions(ctx) {
     const start = inputTime(at(view.day, slotTime(initial)));
     const last = rangeEnd ?? initial + 10;
     const end = inputTime(at(last >= 1440 ? shift(view.day, 1) : view.day, slotTime(last)));
-    const preferred = session?.taskId ?? assigned(db, view.day).find(pending)?.id ?? assigned(db, view.day)[0]?.id;
-    const tasks = [...db.tasks].sort((a, b) => Number(b.day === view.day) - Number(a.day === view.day) || (b.day ?? '').localeCompare(a.day ?? ''));
+    const tasks = assigned(db, view.day).filter(task => task.status !== 'cancelled');
+    const linked = session && !tasks.some(task => task.id === session.taskId) ? taskOf(db, session.taskId) : null;
+    if (linked) tasks.unshift(linked);
     if (!tasks.length) {
-      modal('log time', empty('add a task first', 'each session is linked to a task.'), null, { extra: dark('add task', 'task') });
+      modal('log time', empty('no tasks on this sheet', 'add a task to this date before recording time.'), null, { extra: dark('add task', 'task') });
       return;
     }
+    const preferred = session?.taskId ?? tasks.find(pending)?.id ?? tasks[0].id;
     const intervals = session?.intervals ?? [[Date.parse(start), Date.parse(end)]];
     modal(session ? 'edit recorded session' : 'log time',
-      formSelect('task', 'task', [['', 'choose a task'], ...tasks.map(task => [task.id, `${task.title} · ${subjectOf(db, task.subjectId).name}${task.day ? ' · ' + shortDate(task.day) : ''}`])], preferred ?? '', 'required') +
+      taskPicker(db, tasks, { name: 'task', label: view.day === dayKey() ? 'today’s tasks' : 'tasks for ' + shortDate(view.day), selected: preferred, linkedId: linked?.id }) +
       `<p class="form-help">enter local start and end times. add multiple intervals to record breaks or use a next-day end time for midnight.</p>
       <div id="intervals">${intervals.map(([left, right], index) => intervalFields(index, left, right)).join('')}</div>
       ${btn(icon('plus', 15) + ' add interval', 'add-interval')}`,
       (values, form) => {
-        const task = taskOf(db, values.task);
+        const task = tasks.find(item => item.id === values.task);
         if (!task) throw Error('choose a task.');
         // Keep subsecond timestamps when an existing interval is left untouched.
         const pairs = [...form.querySelectorAll('.interval-fields')].map(row =>
@@ -437,7 +444,7 @@ export function plannerActions(ctx) {
         if (session) Object.assign(session, updated);
         else db.sessions.push(updated);
         save(session ? 'session updated.' : 'time recorded.');
-      }, { variant: 'session', extra: session ? btn('delete session', 'delete-session', idAttr(session.id)) : '' });
+      }, { variant: 'session', focus: 'input[name="task"]:checked', extra: session ? btn('delete session', 'delete-session', idAttr(session.id)) : '' });
   }
   function intervalFields(index, start, end) {
     const attrs = ms => `type="datetime-local" step="1" required${ms === undefined ? '' : ` data-original="${ms}"`}`;
