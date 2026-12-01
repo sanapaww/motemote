@@ -25,13 +25,24 @@ function taskPicker(db, choices, { name, label, selected, change, disabled = fal
 }
 const marks = { todo: '', progress: '△', done: '○', cancelled: '×', moved: icon('right', 24) };
 const slotOrder = slot => (Number(slot) + 1080) % 1440;
+const timeForSlot = slot => `${String(Math.floor(slot / 60) % 24).padStart(2, '0')}:${String(slot % 60).padStart(2, '0')}`;
+const slotAt = (day, slot) => at(slot >= 1440 ? shift(day, 1) : day, timeForSlot(slot));
+function subtractRanges(intervals, cuts) {
+  return cuts.reduce((remaining, [from, to]) => remaining.flatMap(([start, end]) => {
+    if (end <= from || start >= to) return [[start, end]];
+    const parts = [];
+    if (start < from) parts.push([start, from]);
+    if (end > to) parts.push([to, end]);
+    return parts;
+  }), intervals);
+}
 const compactTime = ms => ms < 1000 ? '‹1s' :
   duration(ms, ms < minute).replace(' h', 'h').replace(' min', 'm').replace(' s', 's');
 
 function taskRow(task, subject) {
   const [, label] = statuses[task.status];
   return `<div class="task-row" style="--subject:${subject.color}">
-    <button class="task-open" data-action="task" ${idAttr(task.id)}>
+    <button class="task-open" data-action="task" ${idAttr(task.id)} ${task.day && !task.moved && task.status !== 'cancelled' ? 'data-quick-task' : ''}>
       <strong>${html(task.title)}</strong><small>${task.moved ? `moved · ${label} at the time` : label}</small>
       ${task.result && (pending(task) || task.moved) ? `<span class="task-result">${html(task.result)}</span>` : ''}
     </button>
@@ -75,7 +86,7 @@ function timeGrid(db, day, entries, showSessions) {
       const offset = (wall.getMinutes() % 10 * minute + wall.getSeconds() * 1000 + wall.getMilliseconds()) / (10 * minute);
       const stop = Math.min(entry.end, cursor + Math.round((1 - offset) * 10 * minute));
       const height = (stop - cursor) / (10 * minute);
-      segments[cell].push({ entry, offset, width: height });
+      segments[cell].push({ entry, offset, width: height, range: [cursor, stop] });
       cursor = stop;
     }
   }
@@ -94,7 +105,7 @@ function timeGrid(db, day, entries, showSessions) {
           const action = targets.length > 1 ? 'cell-sessions' : targets.length ? 'manual-edit' : 'manual';
           const titles = hits.map(({ entry }) => subjects.get(entry.session.subjectId).name + ' · ' + tasks.get(entry.session.taskId).title);
           return `<button type="button" class="time-cell ${hits.length ? 'filled' : ''}" tabindex="${wallMinutes === 360 ? 0 : -1}"
-            data-action="${action}" ${targets.length ? idAttr(targets.join(',')) : ''}
+            data-action="${action}" ${targets.length ? `${idAttr(targets.join(','))} data-ranges="${html(JSON.stringify(hits.map(hit => hit.range)))}"` : ''}
             data-slot="${wallMinutes}" title="${html(titles.join(' / ') || 'log time at ' + time)}" aria-label="${html(time + (hits.length ? ' · ' + titles.join(' / ') : ' · log time'))}">
             ${hits.map(({ entry, offset, width }) => `<i style="--subject:${subjects.get(entry.session.subjectId).color};left:${offset * 100}%;width:${width * 100}%"></i>`).join('')}
           </button>`;
@@ -103,7 +114,7 @@ function timeGrid(db, day, entries, showSessions) {
       }).join('')}
     </div>
     ${btn(icon('plus') + ' log time', 'manual', 'data-wide')}
-    <p class="grid-help muted">click or drag cells to log a session</p>
+    <p class="grid-help muted">hold a task to quick log. select a filled cell to clear it.</p>
     <details class="session-list" ${showSessions ? 'open' : ''}><summary>recorded sessions</summary>
       <div class="legend">${db.subjects.filter(s => active.has(s.id)).map(s => `<span>${dot(s.color)}${html(s.name)}</span>`).join('')}</div>
       ${entries.length ? [...groupSessions(entries)].map(([session, hits]) => {
@@ -243,7 +254,7 @@ export function renderCalendar(db, view) {
   const selectedWeekEnd = Math.floor(dayDistance(weeksStart, calendarDay) / 7) * 7 + 6;
   return `<div class="sheet inner-sheet calendar-sheet">
     <header class="view-head section-top"><h1>calendar</h1>
-      <div class="segments" aria-label="calendar view">${['study time', 'tasks'].map(mode =>
+      <div class="segments" aria-label="calendar view">${['tasks', 'study time'].map(mode =>
         btn(mode, 'calendar-mode', `data-value="${mode}" aria-pressed="${calendarMode === mode}"`)).join('')}</div>
     </header>
     <div class="section-top calendar-head"><div class="date-row">
@@ -316,7 +327,7 @@ export function renderEvents(db) {
 }
 
 export function plannerActions(ctx) {
-  const { get, save, modal, confirm, notify, render, go, view, isSuspended, closeModal } = ctx;
+  const { get, save, modal, confirm, notify, render, go, view, isSuspended, paintQuickLog, closeModal } = ctx;
   const subjectOptions = () => get().subjects.map(s => [s.id, s.name]);
   function taskForm(id, subject) {
     const db = get();
@@ -344,7 +355,8 @@ export function plannerActions(ctx) {
         if (!existing) db.tasks.push(task);
         save(existing && date !== originalDay ? 'task rescheduled.' : existing ? 'task updated.' : 'task added.');
       }, {
-        extra: existing && pending(existing) ? btn('move task', 'move-task', idAttr(id)) : '',
+        extra: (existing && pending(existing) ? btn('move task', 'move-task', idAttr(id)) : '') +
+          (existing && existing.day === view.day && existing.status !== 'cancelled' ? btn('quick log', 'quick-log-task', idAttr(id)) : ''),
       });
   }
   function statusMenu(id) {
@@ -402,14 +414,16 @@ export function plannerActions(ctx) {
     });
   }
 
-  function manualForm(id, slot, rangeEnd) {
+  function clearCellButton(ranges) {
+    return btn('clear this cell', 'clear-cell', `data-ranges="${html(ranges)}"`);
+  }
+  function manualForm(id, slot, rangeEnd, cellRanges) {
     const db = get();
     const session = db.sessions.find(s => s.id === id);
-    const slotTime = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     const initial = slot !== undefined ? Number(slot) : 18 * 60;
-    const start = inputTime(at(view.day, slotTime(initial)));
     const last = rangeEnd ?? initial + 10;
-    const end = inputTime(at(last >= 1440 ? shift(view.day, 1) : view.day, slotTime(last)));
+    const start = slotAt(view.day, initial);
+    const end = slotAt(view.day, last);
     const tasks = assigned(db, view.day).filter(task => task.status !== 'cancelled');
     const linked = session && !tasks.some(task => task.id === session.taskId) ? taskOf(db, session.taskId) : null;
     if (linked) tasks.unshift(linked);
@@ -418,7 +432,7 @@ export function plannerActions(ctx) {
       return;
     }
     const preferred = session?.taskId ?? tasks.find(pending)?.id ?? tasks[0].id;
-    const intervals = session?.intervals ?? [[Date.parse(start), Date.parse(end)]];
+    const intervals = session?.intervals ?? [[start, end]];
     modal(session ? 'edit recorded session' : 'log time',
       taskPicker(db, tasks, { name: 'task', label: view.day === dayKey() ? 'today’s tasks' : 'tasks for ' + shortDate(view.day), selected: preferred, linkedId: linked?.id }) +
       `<p class="form-help">enter local start and end times. add multiple intervals to record breaks or use a next-day end time for midnight.</p>
@@ -444,7 +458,8 @@ export function plannerActions(ctx) {
         if (session) Object.assign(session, updated);
         else db.sessions.push(updated);
         save(session ? 'session updated.' : 'time recorded.');
-      }, { variant: 'session', focus: 'input[name="task"]:checked', extra: session ? btn('delete session', 'delete-session', idAttr(session.id)) : '' });
+      }, { variant: 'session', focus: 'input[name="task"]:checked',
+        extra: (cellRanges ? clearCellButton(cellRanges) : '') + (session ? btn('delete session', 'delete-session', idAttr(session.id)) : '') });
   }
   function intervalFields(index, start, end) {
     const attrs = ms => `type="datetime-local" step="1" required${ms === undefined ? '' : ` data-original="${ms}"`}`;
@@ -461,6 +476,20 @@ export function plannerActions(ctx) {
     if (!task) return showTimer();
     db.timer = { taskId: task.id, started: Date.now(), intervals: [] };
     if (save('timer started.')) showTimer('pause-timer');
+  }
+  function quickLog(start, end) {
+    const db = get();
+    const task = assigned(db, view.day).find(item => item.id === view.quickTask && item.status !== 'cancelled');
+    if (!task || isSuspended()) return;
+    const from = slotAt(view.day, start);
+    const to = slotAt(view.day, end);
+    if (to <= from) return notify('this time range is unavailable.');
+    const booked = db.sessions.flatMap(session => session.intervals);
+    if (db.timer) booked.push(...openIntervals(db.timer));
+    const intervals = subtractRanges([[from, to]], booked);
+    if (!intervals.length) return notify('this time is already recorded.');
+    db.sessions.push(sessionRecord(uid(), task, intervals));
+    save(`${duration(intervalTotal(intervals), true)} recorded.`);
   }
   function showTimer(focusAction) {
     modal('study timer', clockPanel(get(), view.timerTask, isSuspended()), null, {
@@ -542,7 +571,14 @@ export function plannerActions(ctx) {
     'select-calendar-day': el => selectCalendarDate(el.dataset.value, true),
     manual: el => manualForm(undefined, el.dataset.slot),
     'manual-range': (start, end) => manualForm(undefined, start, end),
-    'manual-edit': el => manualForm(el.dataset.id),
+    'manual-edit': el => manualForm(el.dataset.id, undefined, undefined, el.dataset.ranges),
+    'quick-log-task': el => {
+      view.quickTask = el.dataset.id;
+      if (el.closest('dialog')) closeModal();
+      paintQuickLog();
+    },
+    'quick-log-range': quickLog,
+    'quick-log-cell': el => quickLog(Number(el.dataset.slot), Number(el.dataset.slot) + 10),
     'cell-sessions': el => {
       const db = get();
       const ids = el.dataset.id.split(',');
@@ -552,7 +588,7 @@ export function plannerActions(ctx) {
         return `<div class="cell-session">${btn(html(task.title) + ' · ' + duration(session.ms, true), 'manual-edit', idAttr(id))}</div>`;
       });
       modal('recorded sessions in this cell', labels.join(''), null,
-        { extra: btn('log another session', 'manual', `data-slot="${el.dataset.slot}"`) });
+        { extra: clearCellButton(el.dataset.ranges) + btn('log another session', 'manual', `data-slot="${el.dataset.slot}"`) });
     },
     'add-interval': () => {
       const list = document.querySelector('#intervals');
@@ -574,6 +610,17 @@ export function plannerActions(ctx) {
       db.sessions = db.sessions.filter(s => s.id !== el.dataset.id);
       save('session deleted.');
     }, 'delete session'),
+    'clear-cell': el => confirm('clear this cell?', 'only the recorded time inside this cell will be removed.', () => {
+      const ranges = JSON.parse(el.dataset.ranges);
+      const db = get();
+      db.sessions = db.sessions.flatMap(session => {
+        const intervals = subtractRanges(session.intervals, ranges);
+        if (!intervals.length) return [];
+        const ms = intervalTotal(intervals);
+        return ms === session.ms ? [session] : [{ ...session, intervals, ms, start: intervals[0][0], end: intervals.at(-1)[1] }];
+      });
+      save('cell cleared.');
+    }, 'clear this cell'),
     'open-timer': () => showTimer(),
     'timer-today': () => { closeModal(); go('today'); },
     'timer-task': el => {
@@ -620,7 +667,7 @@ export function plannerActions(ctx) {
   };
 }
 
-export function bindTimeGrid(main, openRange) {
+export function bindTimeGrid(main, openRange, quickMode) {
   let drag;
   let preventClick = false;
   const cellAt = event => document.elementFromPoint(event.clientX, event.clientY)?.closest('.time-cell');
@@ -632,11 +679,11 @@ export function bindTimeGrid(main, openRange) {
   main.addEventListener('pointerdown', event => {
     preventClick = false;
     const cell = event.target.closest('.time-cell');
-    if (event.pointerType !== 'mouse' || event.button !== 0 || !cell || cell.disabled) return;
-    drag = { grid: cell.closest('.timeline'), first: cell, last: cell, moved: false };
+    if ((event.pointerType !== 'mouse' && !(quickMode() && event.pointerType === 'touch')) || event.button !== 0 || !cell || cell.disabled) return;
+    drag = { grid: cell.closest('.timeline'), pointer: event.pointerId, first: cell, last: cell, moved: false };
   });
   document.addEventListener('pointermove', event => {
-    if (!drag || event.pointerType !== 'mouse') return;
+    if (drag?.pointer !== event.pointerId) return;
     const cell = cellAt(event);
     if (!cell || !drag.grid.contains(cell) || cell === drag.last) return;
     drag.last = cell;
@@ -648,10 +695,10 @@ export function bindTimeGrid(main, openRange) {
     });
   });
   document.addEventListener('pointerup', event => {
-    if (!drag) return;
+    if (drag?.pointer !== event.pointerId) return;
     const { grid, first, last, moved } = drag;
     clear();
-    if (!moved || event.pointerType !== 'mouse') return;
+    if (!moved) return;
     preventClick = true;
     if (!grid.contains(cellAt(event)) || first === last) return;
     const [start, end] = [Number(first.dataset.slot), Number(last.dataset.slot)].sort((a, b) => slotOrder(a) - slotOrder(b));
@@ -676,4 +723,45 @@ export function bindTimeGrid(main, openRange) {
     next.tabIndex = 0;
     next.focus();
   });
+}
+
+export function bindTaskHold(main, select, logCell) {
+  let hold;
+  let suppressClick = false;
+  function clear() {
+    if (hold) clearTimeout(hold.timer);
+    hold = undefined;
+  }
+  main.addEventListener('pointerdown', event => {
+    suppressClick = false;
+    const row = event.target.closest('[data-quick-task]');
+    if (!row || row.disabled || !event.isPrimary || event.button !== 0) return;
+    hold = { pointer: event.pointerId, x: event.clientX, y: event.clientY, active: false, timer: setTimeout(() => {
+      if (!row.isConnected) return clear();
+      hold.active = true;
+      suppressClick = true;
+      select(row);
+    }, 420) };
+  });
+  document.addEventListener('pointermove', event => {
+    if (hold?.pointer !== event.pointerId || hold.active) return;
+    if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10) clear();
+  });
+  document.addEventListener('pointerup', event => {
+    if (hold?.pointer !== event.pointerId) return;
+    const cell = hold.active && event.pointerType === 'mouse' &&
+      document.elementFromPoint(event.clientX, event.clientY)?.closest('.time-cell');
+    clear();
+    if (cell && !cell.disabled) logCell(cell);
+  });
+  document.addEventListener('pointercancel', clear);
+  window.addEventListener('blur', clear);
+  main.addEventListener('contextmenu', event => {
+    if (event.target.closest('[data-quick-task]') && hold) event.preventDefault();
+  });
+  main.addEventListener('click', event => {
+    if (!suppressClick || !event.detail || !event.target.closest('.task-open, .time-cell')) return;
+    suppressClick = false;
+    event.stopPropagation();
+  }, true);
 }

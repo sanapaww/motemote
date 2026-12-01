@@ -1,5 +1,5 @@
 import { demo, KEY, clock, colors, dayKey, intervalTotal, openIntervals, at, shift } from './model.js';
-import { renderToday, renderJournal, renderCalendar, renderEvents, plannerActions, bindTimeGrid } from './planner.js';
+import { renderToday, renderJournal, renderCalendar, renderEvents, plannerActions, bindTaskHold, bindTimeGrid } from './planner.js';
 import { renderInsights, insightActions } from './insights.js';
 import { renderAdmin, adminActions } from './admin.js';
 import { btn, html, icon } from './ui.js';
@@ -10,12 +10,13 @@ const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const masthead = document.querySelector('.masthead');
 const timerDock = document.querySelector('#timer-dock');
-const routes = ['today', 'journal', 'calendar', 'd-day', 'insights'];
+const quickDock = document.querySelector('#quick-log');
+const routes = ['today', 'calendar', 'journal', 'd-day', 'insights'];
 const calendarDay = dayKey();
 const view = {
   route: 'today', day: calendarDay, showBacklog: false, journalPage: 1,
-  timerTask: '', showSessions: false,
-  month: calendarDay.slice(0, 7) + '-01', calendarDay, calendarMode: 'study time', calendarExpanded: false,
+  timerTask: '', showSessions: false, quickTask: '',
+  month: calendarDay.slice(0, 7) + '-01', calendarDay, calendarMode: 'tasks', calendarExpanded: false,
   insight: { period: 'week', offset: 0, subject: '', bucket: '', detailDay: '', detailPage: 1, showAll: false },
   admin: {
     role: 'admin', section: 'accounts', entity: '',
@@ -79,9 +80,24 @@ function save(message, rerender = true) {
 const isSuspended = () => db.accounts.find(account => account.id === db.studentId)?.status === 'suspended';
 const suspendedActions = new Set([
   'task', 'task-status', 'save-task-status', 'move-task', 'edit-subject', 'manual', 'manual-edit', 'cell-sessions', 'add-interval', 'remove-interval',
-  'delete-session', 'start-timer', 'event', 'delete-event',
+  'delete-session', 'clear-cell', 'quick-log-task', 'start-timer', 'event', 'delete-event',
 ]);
 const validDay = date => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(at(date)) && dayKey(at(date)) === date;
+
+function paintQuickLog() {
+  const task = view.route === 'today' && !isSuspended() && db.tasks.find(item =>
+    item.id === view.quickTask && item.day === view.day && item.status !== 'cancelled');
+  if (!task) view.quickTask = '';
+  quickDock.hidden = !task;
+  document.body.toggleAttribute('data-quick-log', Boolean(task));
+  main.querySelectorAll('[data-quick-task]').forEach(button => {
+    button.toggleAttribute('data-quick-selected', Boolean(task && button.dataset.id === task.id));
+  });
+  if (task) {
+    const title = quickDock.querySelector('strong');
+    if (title.textContent !== task.title) title.textContent = task.title;
+  }
+}
 
 function renderTimerDock() {
   const timer = db.timer;
@@ -120,6 +136,7 @@ function render(action, value) {
     admin: () => renderAdmin(db, view),
   };
   main.innerHTML = notices.join('') + pages[route]();
+  paintQuickLog();
   if (isSuspended() && !activeSection) {
     main.querySelectorAll('button[data-action], [data-day-field]').forEach(control => {
       if (control.matches('[data-day-field]')) control.readOnly = true;
@@ -136,6 +153,7 @@ function render(action, value) {
 function handleRoute() {
   const [route, param, id] = location.hash.slice(1).split('/');
   const previous = view.route;
+  const previousDay = view.day;
   view.route = route === 'admin' || routes.includes(route) ? route : 'today';
   if (view.route === 'today') {
     view.day = validDay(param ?? '') ? param : dayKey();
@@ -146,6 +164,7 @@ function handleRoute() {
     view.admin.entity = view.admin.section === 'activity' ? '' : id ?? '';
   }
   if (view.route === 'journal') view.journalPage = 1;
+  if (view.route !== 'today' || view.day !== previousDay) view.quickTask = '';
   if (dialog.open) {
     modalOrigin = null;
     dialog.close();
@@ -191,12 +210,13 @@ function modal(title, content, submit, settings = {}) {
 function confirm(title, message, action, label) {
   modal(title, `<p>${html(message)}</p>`, action, { submit: label, danger: true });
 }
-const context = { get: () => db, save, notify, modal, confirm, render, go, view, isSuspended, closeModal: () => dialog.close() };
+const context = { get: () => db, save, notify, modal, confirm, render, go, view, isSuspended, paintQuickLog, closeModal: () => dialog.close() };
 const actions = {
   ...plannerActions(context),
   ...insightActions(context),
   ...adminActions(context),
   'close-modal': () => dialog.close(),
+  'stop-quick-log': () => { view.quickTask = ''; paintQuickLog(); },
   'jump-today': () => { midnight = false; go('today'); },
   reset: () => confirm('reset demo data?', 'all changes and any active timer in this browser will be replaced with the original example.', () => {
     db = demo();
@@ -210,7 +230,12 @@ const actions = {
   }, 'reset demo'),
 };
 bindTimeGrid(main, (start, end) => {
-  if (!isSuspended()) actions['manual-range'](start, end);
+  if (!isSuspended()) actions[view.quickTask ? 'quick-log-range' : 'manual-range'](start, end);
+}, () => Boolean(view.quickTask));
+bindTaskHold(main, task => {
+  if (!isSuspended()) actions['quick-log-task'](task);
+}, cell => {
+  if (view.quickTask && !isSuspended()) actions['quick-log-cell'](cell);
 });
 main.addEventListener('keydown', event => {
   const day = event.target.closest('.calendar-cell');
@@ -228,6 +253,11 @@ document.addEventListener('click', event => {
   }
   const el = event.target.closest('[data-action]');
   if (!el || el.disabled) return;
+  if (view.quickTask && el.matches('.time-cell')) {
+    event.preventDefault();
+    actions['quick-log-cell'](el);
+    return;
+  }
   const action = el.dataset.action;
   if (isSuspended() && suspendedActions.has(action)) {
     notify('this planner is read-only.');
@@ -235,6 +265,9 @@ document.addEventListener('click', event => {
   }
   event.preventDefault();
   actions[action]?.(el);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && view.quickTask && !dialog.open) actions['stop-quick-log']();
 });
 document.addEventListener('change', event => {
   const el = event.target;
