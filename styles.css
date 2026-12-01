@@ -382,20 +382,19 @@ a.list-row:hover { background: var(--wash); }
 
 input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 16px; background: var(--white); padding: .62rem .82rem; font-size: .93rem; min-width: 0; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: -1px; }
+select {
+  appearance: none;
+  padding-inline-end: 2.4rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%23626262' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right .72rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem 1rem;
+  cursor: pointer;
+}
+select:disabled { cursor: default; }
 @supports (appearance: base-select) and selector(select::picker(select)) {
   select, select::picker(select) { appearance: base-select; }
-  select { cursor: pointer; }
-  select:disabled { cursor: default; }
-  select::picker-icon {
-    content: '';
-    width: .5rem;
-    height: .5rem;
-    border-inline-end: 1.5px solid var(--muted);
-    border-block-end: 1.5px solid var(--muted);
-    transform: translateY(-2px) rotate(45deg);
-    transition: rotate 160ms ease;
-  }
-  select:open::picker-icon { rotate: 180deg; }
+  select::picker-icon { display: none; }
   select::picker(select) {
     inline-size: anchor-size(width);
     max-inline-size: calc(100dvw - 1rem);
