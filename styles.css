@@ -382,6 +382,48 @@ a.list-row:hover { background: var(--wash); }
 
 input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 16px; background: var(--white); padding: .62rem .82rem; font-size: .93rem; min-width: 0; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: -1px; }
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select, select::picker(select) { appearance: base-select; }
+  select { cursor: pointer; }
+  select:disabled { cursor: default; }
+  select::picker-icon {
+    content: '';
+    width: .5rem;
+    height: .5rem;
+    border-inline-end: 1.5px solid var(--muted);
+    border-block-end: 1.5px solid var(--muted);
+    transform: translateY(-2px) rotate(45deg);
+    transition: rotate 160ms ease;
+  }
+  select:open::picker-icon { rotate: 180deg; }
+  select::picker(select) {
+    inline-size: anchor-size(width);
+    max-inline-size: calc(100dvw - 1rem);
+    max-block-size: min(18rem, 55dvh);
+    margin-block: .32rem;
+    padding: .3rem;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--paper);
+    color: var(--ink);
+    font: .93rem/1.35 var(--font);
+  }
+  select option {
+    min-height: 40px;
+    padding: .48rem .6rem;
+    border-radius: 11px;
+    color: var(--ink);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  select option:hover:not(:disabled), select option:focus-visible { background: var(--wash); }
+  select option:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+  select option:checked { background: #e9e9e9; font-weight: 650; }
+  select option::checkmark { order: 1; margin-inline-start: auto; }
+  select option:checked::checkmark { content: '✓'; }
+  select option:disabled { color: var(--muted); cursor: default; }
+}
 input[type="color"] { min-height: 42px; padding: .27rem; cursor: pointer; }
 .field { display: grid; align-content: start; gap: .3rem; min-width: 0; font-size: var(--sm); font-weight: 680; }
 .field input, .field textarea, .field select, .inline-field select { font-weight: 480; }
