@@ -1,7 +1,7 @@
 import { assigned, at, clock, colors, dateText, dayDistance, dayKey, duration, groupSessions, inputTime, intervalTotal,
   minute, monthShift, openIntervals, overlap, pending, reassign, sessionDays, sessionRecord, sessionTimes, setTaskStatus, shift, statuses,
   sum, taskContext, uid } from './model.js';
-import { btn, clean, dark, dot, empty, formInput, formSelect, formText, html, icon, iconBtn, linkDay, required } from './ui.js';
+import { btn, clean, dark, dot, empty, formColor, formInput, formSelect, formText, html, icon, iconBtn, linkDay, required } from './ui.js';
 
 const subjectOf = (db, id) => db.subjects.find(subject => subject.id === id);
 const taskOf = (db, id) => db.tasks.find(task => task.id === id);
@@ -355,7 +355,7 @@ export function plannerActions(ctx) {
       ${lockedSubject ? '' : `<fieldset id="new-task-subject" class="inline-subject" hidden disabled>
         <legend>new subject</legend>
         ${formInput('new-subject-name', 'subject name', '', 'required maxlength="70"')}
-        ${formInput('new-subject-color', 'subject color', colors[subjects.length % colors.length], 'type="color"')}
+        ${formColor('new-subject-color', 'subject color', colors[subjects.length % colors.length])}
       </fieldset>
       ${btn('add subject', 'toggle-task-subject', 'aria-expanded="false" aria-controls="new-task-subject"')}`}
       </div>` +
@@ -430,7 +430,7 @@ export function plannerActions(ctx) {
     const db = get();
     const subject = subjectOf(db, id);
     modal(subject ? 'edit subject' : 'add subject', formInput('name', 'subject name', subject?.name, 'required maxlength="70"') +
-      formInput('color', 'subject color', subject?.color ?? colors[db.subjects.length % colors.length], 'type="color"'), values => {
+      formColor('color', 'subject color', subject?.color ?? colors[db.subjects.length % colors.length]), values => {
       const fields = subjectValues(db, values.name, values.color, id);
       if (subject) Object.assign(subject, fields);
       else db.subjects.push({ id: uid(), ...fields });
@@ -566,6 +566,7 @@ export function plannerActions(ctx) {
   }
   return {
     task: el => taskForm(el.dataset.id, el.dataset.subject),
+    'subject-color': el => el.parentElement.style.setProperty('--swatch', el.value),
     'toggle-task-subject': el => {
       const draft = el.form.querySelector('#new-task-subject');
       const existing = el.form.querySelector('#existing-task-subject');

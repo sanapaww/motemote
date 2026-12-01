@@ -442,7 +442,9 @@ select:disabled { cursor: default; }
   select option:checked::checkmark { content: '✓'; }
   select option:disabled { color: var(--muted); cursor: default; }
 }
-input[type="color"] { min-height: 42px; padding: .27rem; cursor: pointer; }
+.color-slot { display: block; min-height: 42px; border: 1px solid var(--line); border-radius: 16px; background: var(--swatch); }
+.color-slot:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.color-slot input { display: block; height: 40px; padding: 0; opacity: 0; cursor: pointer; }
 .field { display: grid; align-content: start; gap: .3rem; min-width: 0; font-size: var(--sm); font-weight: 680; }
 .field input, .field textarea, .field select, .inline-field select { font-weight: 480; }
 .task-subject-field { display: grid; gap: .45rem; }

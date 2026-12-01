@@ -40,6 +40,10 @@ export const field = (name, label, body) => `<label class="field" for="${name}">
 export function formInput(name, label, value = '', attrs = '') {
   return field(name, label, `<input name="${name}" id="${name}" value="${html(value)}" ${attrs}>`);
 }
+export function formColor(name, label, value) {
+  const color = /^#[\da-f]{6}$/i.test(value) ? value : '#252525';
+  return field(name, label, `<span class="color-slot" style="--swatch:${color}"><input type="color" name="${name}" id="${name}" value="${color}" data-input="subject-color"></span>`);
+}
 export function formText(name, label, value = '', attrs = '') {
   return field(name, label, `<textarea name="${name}" id="${name}" ${attrs}>${html(value)}</textarea>`);
 }
