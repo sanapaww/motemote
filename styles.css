@@ -388,6 +388,7 @@ a.list-row:hover { background: var(--wash); }
   .analytics-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4); }
 }
 
+.admin-sheet .view-head > .inline-field { flex: none; inline-size: 10rem; max-inline-size: 100%; }
 .admin-context { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; background: var(--wash); border-radius: var(--r2); padding: var(--s3) var(--s4); font-size: .9rem; }
 .admin-context span { color: var(--muted); }
 .admin-tabs { display: flex; flex-wrap: wrap; gap: var(--s3); border-bottom: 1px solid var(--line); margin: var(--s4) 0 var(--s5); }
@@ -554,6 +555,9 @@ dialog[data-variant="timer"] { border-radius: 28px; }
   .calendar-detail h2 { font-size: 1rem; }
   .calendar-detail .button { font-size: .77rem; padding-inline: .5rem; }
   .site-footer { padding-inline: var(--s4); flex-wrap: wrap; }
+}
+@media (max-width: 520px) {
+  .admin-sheet .view-head { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 440px) {
   #navigation { gap: 5px; }
