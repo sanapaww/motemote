@@ -191,7 +191,7 @@ export function renderToday(db, view) {
         </section>
         <section class="notes-block">
           <label for="notes">notes</label>
-          <textarea id="notes" data-day-field="notes" maxlength="4000" rows="2" placeholder="write a thought to keep…">${html(notes.notes)}</textarea>
+          <textarea id="notes" data-day-field="notes" maxlength="4000" rows="2" placeholder="write a thought to keep">${html(notes.notes)}</textarea>
           <span class="note-clip">${icon('clip', 23)}</span>
         </section>
         <section class="review-block">
