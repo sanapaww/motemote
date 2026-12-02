@@ -136,6 +136,19 @@ function timeGrid(db, day, entries, showSessions) {
   </aside>`;
 }
 
+const countdownLabel = days => days === 0 ? 'today' : days < 0 ?
+  `${-days} ${days === -1 ? 'day' : 'days'} ago` : `${days} ${days === 1 ? 'day' : 'days'} left`;
+
+export function renderNextEvent(db, today = dayKey()) {
+  const upcoming = db.events.reduce((nearest, event) =>
+    event.day >= today && (!nearest || event.day < nearest.day) ? event : nearest, null);
+  if (!upcoming) return '';
+  return `<button type="button" class="calendar-countdown" data-action="show-calendar-event" data-value="${html(upcoming.day)}">
+    <strong class="next-event-time">${countdownLabel(dayDistance(today, upcoming.day))}${icon('right', 15)}</strong>
+    <span class="next-event-title">${html(upcoming.title)}</span>
+  </button>`;
+}
+
 export function renderToday(db, view) {
   const { day, showBacklog } = view;
   const today = dayKey();
@@ -268,7 +281,7 @@ export function renderCalendar(db, view) {
     </header>
     <div class="section-top calendar-head"><div class="date-row">
       ${iconBtn('left', 'previous month', 'move-month', 'data-step="-1"')}<h2>${dateText(month, { month: 'long', year: 'numeric' })}</h2>${iconBtn('right', 'next month', 'move-month', 'data-step="1"')}
-    </div>${calendarMode === 'study time' ? `<span class="muted">month total <strong>${duration(monthTotal, true)}</strong></span>` : ''}</div>
+    </div>${calendarMode === 'study time' ? `<span class="muted">month total <strong>${duration(monthTotal, true)}</strong></span>` : `<div class="next-event-slot">${renderNextEvent(db)}</div>`}</div>
     <div class="calendar-grid">
       ${['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(label => `<span class="weekday">${label}</span>`).join('')}
       ${Array.from({ length: count }, (_, i) => {
@@ -282,7 +295,7 @@ export function renderCalendar(db, view) {
           ${!taskMode && time ? `<span class="daily-duration">${duration(time, true)}</span><span class="duration-compact">${compactTime(time)}</span>` : ''}
           ${taskMode && daily.length ? `<span class="calendar-task-titles">${daily.slice(0, 2).map(task => `<span class="calendar-task">${dot(subjectOf(db, task.subjectId).color)}<span>${html(task.title)}</span></span>`).join('')}${daily.length > 2 ? `<small>+${daily.length - 2} more</small>` : ''}</span>
             <span class="calendar-task-count">${dot(subjectOf(db, daily[0].subjectId).color)} ${daily.length}</span>` : ''}
-        </button>${calendarExpanded && i === selectedWeekEnd ? calendarPreview(db, calendarDay, tasks, index.get(calendarDay) ?? []) : ''}`;
+        </button>${calendarExpanded && i === selectedWeekEnd ? calendarPreview(db, calendarDay, tasks, index.get(calendarDay) ?? [], taskMode) : ''}`;
       }).join('')}
     </div>
     ${calendarExpanded ? '' : `<section class="calendar-detail">
@@ -292,7 +305,11 @@ export function renderCalendar(db, view) {
   </div>`;
 }
 
-function calendarPreview(db, day, tasks, entries) {
+function calendarPreview(db, day, tasks, entries, taskMode) {
+  const events = taskMode ? db.events.filter(event => event.day === day) : [];
+  const eventRows = events.map(event => `<a class="calendar-task-row" href="#d-day">
+    <span><strong>${html(event.title)}</strong><small>d-day</small></span>${icon('right', 19)}
+  </a>`).join('');
   const rows = tasks.map(task => {
     const subject = subjectOf(db, task.subjectId);
     const hits = entries.filter(entry => entry.session.taskId === task.id);
@@ -305,7 +322,8 @@ function calendarPreview(db, day, tasks, entries) {
   <section class="calendar-task-window" id="calendar-day-tasks" aria-label="tasks for ${dateText(day)}">
     <div class="calendar-window-date"><h3>${dateText(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
       <span>${duration(sum(entries), true)} studied</span></div>
-    ${rows || '<p class="calendar-no-tasks">no tasks scheduled for this date.</p>'}
+    ${eventRows}
+    ${rows || (!events.length ? '<p class="calendar-no-tasks">no tasks scheduled for this date.</p>' : '')}
     <div class="calendar-window-footer">${linkDay(day, 'open daily sheet ' + icon('arrow', 16), 'button dark')}</div>
   </section></div>`;
 }
@@ -323,12 +341,11 @@ function animateCalendarHeight(panel, from, to, { closing = false, firstOpen = f
 
 export function renderEvents(db) {
   const today = dayKey();
-  const label = days => days === 0 ? 'today' : days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} ago` : `${days} ${days === 1 ? 'day' : 'days'} left`;
   const events = [...db.events].sort((a, b) => Number(a.day < today) - Number(b.day < today) || (a.day < today ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day)));
   return `<div class="sheet inner-sheet">
     <header class="view-head section-top"><div><h1>d-day</h1><p class="muted">count down to exams, deadlines and other important dates.</p></div>${dark(icon('plus') + ' add event', 'event')}</header>
     ${events.length ? `<div class="event-list">${events.map(event => `<article class="event-row">
-      <div class="countdown">${label(dayDistance(today, event.day))}</div>
+      <div class="countdown">${countdownLabel(dayDistance(today, event.day))}</div>
       <div class="event-details"><h2>${html(event.title)}</h2><p class="muted">${dateText(event.day)}</p>${event.note ? `<p>${html(event.note)}</p>` : ''}</div>
       ${iconBtn('edit', 'edit ' + event.title, 'event', idAttr(event.id))}
     </article>`).join('')}</div>` : empty('no events yet', 'add a date you want to count down to.')}
@@ -536,12 +553,12 @@ export function plannerActions(ctx) {
     db.timer = null;
     if (save('session saved. update the task result separately.')) closeModal();
   }
-  function selectCalendarDate(day, preview) {
+  function selectCalendarDate(day, preview, keepOpen = false) {
     const sameDay = day === view.calendarDay;
     const panel = document.querySelector('.calendar-expansion');
     const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     const height = panel?.getBoundingClientRect().height ?? 0;
-    view.calendarExpanded = preview ? !sameDay || !view.calendarExpanded : view.calendarExpanded;
+    view.calendarExpanded = preview ? keepOpen || !sameDay || !view.calendarExpanded : view.calendarExpanded;
     view.calendarDay = day;
     view.month = day.slice(0, 7) + '-01';
     if (animate && preview && panel && !view.calendarExpanded) {
@@ -605,6 +622,10 @@ export function plannerActions(ctx) {
     'move-month': el => { view.month = monthShift(view.month, Number(el.dataset.step)); view.calendarDay = view.month; view.calendarExpanded = false; render('move-month', el.dataset.step); },
     'focus-calendar-day': day => selectCalendarDate(day, false),
     'select-calendar-day': el => selectCalendarDate(el.dataset.value, true),
+    'show-calendar-event': el => {
+      selectCalendarDate(el.dataset.value, true, true);
+      document.querySelector('.calendar-cell[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    },
     manual: el => manualForm(undefined, el.dataset.slot),
     'manual-range': (start, end) => manualForm(undefined, start, end),
     'manual-edit': el => manualForm(el.dataset.id, undefined, undefined, el.dataset.ranges),

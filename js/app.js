@@ -1,5 +1,5 @@
 import { demo, KEY, clock, colors, dayKey, intervalTotal, openIntervals, at, shift } from './model.js';
-import { renderToday, renderJournal, renderCalendar, renderEvents, plannerActions, bindTaskHold, bindTimeGrid } from './planner.js';
+import { renderToday, renderJournal, renderCalendar, renderEvents, renderNextEvent, plannerActions, bindTaskHold, bindTimeGrid } from './planner.js';
 import { renderInsights, insightActions } from './insights.js';
 import { renderAdmin, adminActions } from './admin.js';
 import { btn, html, icon } from './ui.js';
@@ -381,6 +381,8 @@ function updateClock() {
   const now = dayKey();
   if (now !== observedDay) {
     observedDay = now;
+    const nextEvent = main.querySelector('.next-event-slot');
+    if (nextEvent) nextEvent.innerHTML = renderNextEvent(db, now);
     if (view.route === 'today' && view.day !== now) {
       midnight = true;
       // Preserve unfinished text and focus in an already open sheet.
