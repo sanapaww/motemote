@@ -122,6 +122,26 @@ export const sessionRecord = (id, task, intervals) => ({
   start: intervals[0][0], end: intervals.at(-1)[1], intervals, ms: intervalTotal(intervals),
 });
 
+export function demoUpcomingChanges() {
+  return [
+    {
+      id: 'idea-accounts',
+      title: 'accounts and sign-in',
+      details: 'add registration, sign-in, and sign-out. save each user’s tasks, study sessions, notes, and d-day events to their account.',
+    },
+    {
+      id: 'idea-d-day',
+      title: 'd-day placement',
+      details: 'find a permanent place for the countdown to the next event. use its current spot in the tasks calendar as a starting point, then check how easy it is to spot on mobile and desktop.',
+    },
+    {
+      id: 'idea-onboarding',
+      title: 'first-visit onboarding',
+      details: 'on the first visit, open a small panel at the bottom with options to start or skip a quick tour. show how to add a task, record study time in the grid or with the timer, and mark the task result separately.',
+    },
+  ];
+}
+
 export function demo(today = dayKey()) {
   const db = {
     studentId: 'u1', subjects: [
@@ -130,6 +150,7 @@ export function demo(today = dayKey()) {
       { id: 'research', name: 'design research', color: colors[2] },
     ],
     tasks: [], sessions: [], timer: null, days: {},
+    upcomingChanges: demoUpcomingChanges(),
     events: [
       { id: 'e1', title: 'design project submission', day: shift(today, 8), note: 'upload the final prototype and discovery notes.' },
       { id: 'e2', title: 'korean vocabulary quiz', day: shift(today, 15), note: 'review units 4–6.' },

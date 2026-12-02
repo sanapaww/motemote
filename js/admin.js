@@ -8,9 +8,11 @@ const stateText = status => [...accounts, ...tickets].find(([key]) => key === st
 const status = value => `<span class="status-chip ${value}">${stateText(value)}</span>`;
 const listLink = (path, label, cls = '') => `<a class="${cls}" href="#admin/${path}">${label}</a>`;
 const entityLink = (kind, id, label) => listLink(`${kind}/${encodeURIComponent(id)}`, html(label), 'entity-link');
-const sections = { accounts: 'accounts', requests: 'requests', activity: 'activity log' };
+const sections = { accounts: 'accounts', requests: 'requests', activity: 'activity log', upcoming: 'upcoming changes' };
+const adminOnly = new Set(['activity', 'upcoming']);
+const canView = (role, section) => role === 'admin' || !adminOnly.has(section);
 const capabilities = {
-  admin: ['manage accounts', 'manage requests', 'read the activity log'],
+  admin: ['manage accounts', 'manage requests', 'read the activity log', 'manage upcoming changes'],
   support: ['view account details', 'manage requests'],
 };
 function editable(role, type) {
@@ -22,17 +24,18 @@ function log(db, role, type, record, action, detail = '') {
 
 export function renderAdmin(db, view) {
   const { section, entity, role } = view.admin;
-  const isAllowed = section !== 'activity' || role === 'admin';
+  const isAllowed = canView(role, section);
   return `<div class="sheet inner-sheet admin-sheet">
     <header class="view-head section-top"><div><a href="#today" class="back-link">← student workspace</a><h1>admin workspace</h1><p class="muted">manage service access and support requests.</p></div>
       <label class="inline-field">demo role <select data-change="admin-role">${options(roleChoices, role)}</select></label>
     </header>
     <div class="admin-context"><strong>${roleChoices.find(([key]) => key === role)[1]} permissions</strong><span>${capabilities[role].join(' · ')}</span></div>
     <nav class="admin-tabs" aria-label="admin sections">
-      ${Object.entries(sections).filter(([key]) => key !== 'activity' || role === 'admin').map(([key, title]) =>
+      ${Object.entries(sections).filter(([key]) => canView(role, key)).map(([key, title]) =>
         listLink(key, title, section === key ? 'selected' : '')).join('')}
     </nav>
-    ${!isAllowed ? empty('access restricted', 'only an administrator can open the activity log.') :
+    ${!isAllowed ? empty('access restricted', `only an administrator can open ${sections[section]}.`) :
+      section === 'upcoming' ? renderUpcoming(db) :
       entity ? renderCard(db, section, entity, role) :
       `<section><div class="section-top admin-list-heading"><h2>${sections[section]}</h2>
       ${section === 'accounts' && editable(role, 'account') ? dark(icon('plus') + ' add account', 'admin-account') :
@@ -40,6 +43,19 @@ export function renderAdmin(db, view) {
       ${filters(view.admin)}
       <div id="admin-results">${adminResults(db, view.admin)}</div></section>`}
   </div>`;
+}
+
+function renderUpcoming(db) {
+  const changes = db.upcomingChanges ?? [];
+  return `<section class="upcoming-section">
+    <div class="section-top admin-list-heading">
+      ${btn(icon('plus') + ' add idea', 'admin-upcoming')}
+    </div>
+    ${changes.length ? `<div class="list-surface">${changes.map(change => `<article class="list-row">
+      <span><strong>${html(change.title)}</strong>${change.details ? `<small class="preserve">${html(change.details)}</small>` : ''}</span>
+      ${btn('edit', 'admin-upcoming', `data-id="${html(change.id)}" aria-label="edit ${html(change.title)}"`)}
+    </article>`).join('')}</div>` : empty('no ideas yet', 'add an idea when you have something to explore.')}
+  </section>`;
 }
 
 function filters({ section, query, filter, sort }) {
@@ -180,7 +196,23 @@ export function adminActions({ get, save, modal, notify, render, go, view }) {
       go('admin/requests/' + record.id);
     });
   }
+  function upcomingForm(id) {
+    if (!canView(admin.role, 'upcoming')) return notify('this role cannot manage upcoming changes.');
+    const db = get();
+    const idea = db.upcomingChanges?.find(change => change.id === id);
+    if (id && !idea) return;
+    modal(idea ? 'edit idea' : 'add idea',
+      formInput('title', 'idea name', idea?.title, 'required maxlength="160"') +
+      formText('details', 'details', idea?.details, 'maxlength="2000"'), values => {
+        if (!canView(admin.role, 'upcoming')) throw Error('this role cannot manage upcoming changes.');
+        const fields = { title: required(values.title, 'an idea name'), details: clean(values.details) };
+        if (idea) Object.assign(idea, fields);
+        else (db.upcomingChanges ??= []).push({ id: uid(), ...fields });
+        save(idea ? 'idea updated.' : 'idea added.');
+      });
+  }
   return {
+    'admin-upcoming': el => upcomingForm(el.dataset.id),
     'admin-role': el => { admin.role = el.value; render('admin-role'); },
     'admin-query': el => { admin.query[admin.section] = el.value; refresh(); },
     'admin-filter': el => { admin.filter[admin.section] = el.value; refresh(); },

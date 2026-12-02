@@ -1,4 +1,4 @@
-import { demo, KEY, clock, colors, dayKey, intervalTotal, openIntervals, at, shift } from './model.js';
+import { demo, demoUpcomingChanges, KEY, clock, colors, dayKey, intervalTotal, openIntervals, at, shift } from './model.js';
 import { renderToday, renderJournal, renderCalendar, renderEvents, renderNextEvent, plannerActions, bindTaskHold, bindTimeGrid } from './planner.js';
 import { renderInsights, insightActions } from './insights.js';
 import { renderAdmin, adminActions } from './admin.js';
@@ -37,6 +37,7 @@ try {
   const stored = localStorage.getItem(KEY);
   db = stored ? JSON.parse(stored) : demo();
   if (!Array.isArray(db?.tasks) || !Array.isArray(db?.sessions) || !Array.isArray(db?.accounts)) throw Error('unreadable data');
+  db.upcomingChanges ??= demoUpcomingChanges();
   for (const [id, old, updated] of [['web', '#b2a7d1', colors[0]], ['ko', '#f3c9db', colors[1]]]) {
     const subject = db.subjects.find(item => item.id === id && item.color === old);
     if (subject) subject.color = updated;
@@ -189,8 +190,8 @@ function handleRoute() {
     view.showBacklog = false;
     if (view.day === dayKey()) midnight = false;
   } else if (view.route === 'admin') {
-    view.admin.section = ['accounts', 'requests', 'activity'].includes(param) ? param : 'accounts';
-    view.admin.entity = view.admin.section === 'activity' ? '' : id ?? '';
+    view.admin.section = ['accounts', 'requests', 'activity', 'upcoming'].includes(param) ? param : 'accounts';
+    view.admin.entity = ['accounts', 'requests'].includes(view.admin.section) ? id ?? '' : '';
   }
   if (view.route === 'journal') view.journalPage = 1;
   if (view.route !== 'today' || view.day !== previousDay) {
@@ -369,6 +370,7 @@ window.addEventListener('storage', event => {
   if (event.key !== KEY || event.newValue === committed) return;
   try {
     db = event.newValue ? JSON.parse(event.newValue) : demo();
+    db.upcomingChanges ??= demoUpcomingChanges();
     committed = JSON.stringify(db);
     if (dialog.open) dialog.close();
     render();

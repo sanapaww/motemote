@@ -394,6 +394,8 @@ a.list-row:hover { background: var(--wash); }
 .admin-tabs a { padding: .6rem .3rem .6rem; border-bottom: 2px solid transparent; color: var(--muted); }
 .admin-tabs a:hover, .admin-tabs .selected { color: var(--ink); border-bottom-color: var(--accent); }
 .admin-tabs .selected { font-weight: 750; }
+.upcoming-section > .admin-list-heading { margin-bottom: var(--s5); }
+.upcoming-section > .admin-list-heading > .button { width: 100%; }
 .back-link { display: inline-block; font-size: var(--sm); color: var(--muted); margin: 0 0 .55rem; }
 .admin-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .45fr) minmax(0, .45fr); gap: var(--s3); margin: var(--s4) 0; }
 .status-chip { display: inline-block; padding: .15rem .5rem; font-size: var(--xs); font-weight: 750; border-radius: var(--pill); background: var(--wash); border: 1px solid var(--line); white-space: nowrap; }
