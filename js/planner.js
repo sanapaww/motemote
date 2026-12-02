@@ -329,7 +329,7 @@ export function renderEvents(db) {
     <header class="view-head section-top"><div><h1>d-day</h1><p class="muted">count down to exams, deadlines and other important dates.</p></div>${dark(icon('plus') + ' add event', 'event')}</header>
     ${events.length ? `<div class="event-list">${events.map(event => `<article class="event-row">
       <div class="countdown">${label(dayDistance(today, event.day))}</div>
-      <div><h2>${html(event.title)}</h2><p class="muted">${dateText(event.day)}</p>${event.note ? `<p>${html(event.note)}</p>` : ''}</div>
+      <div class="event-details"><h2>${html(event.title)}</h2><p class="muted">${dateText(event.day)}</p>${event.note ? `<p>${html(event.note)}</p>` : ''}</div>
       ${iconBtn('edit', 'edit ' + event.title, 'event', idAttr(event.id))}
     </article>`).join('')}</div>` : empty('no events yet', 'add a date you want to count down to.')}
   </div>`;

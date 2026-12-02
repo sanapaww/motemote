@@ -320,6 +320,8 @@ a.list-row:hover { background: var(--wash); }
 .simple-row:last-child { border-bottom: 0; }
 .event-list { display: grid; gap: var(--s3); }
 .event-row { display: grid; grid-template-columns: minmax(7rem, 16%) minmax(0, 1fr) auto; align-items: center; gap: var(--s4); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r2); }
+.event-row > .icon-button { align-self: start; justify-self: end; }
+.event-details { min-width: 0; overflow-wrap: anywhere; }
 .event-row p { overflow-wrap: anywhere; margin-top: .3rem; }
 .countdown { background: var(--wash); color: var(--ink); text-align: center; padding: .8rem .5rem; border-radius: var(--pill); font-size: var(--medium); font-weight: 740; }
 .notice { padding: .65rem var(--s4); min-height: 42px; margin-bottom: var(--s3); display: flex; align-items: center; justify-content: space-between; gap: var(--s3); background: var(--lavender); color: var(--lavender-ink); border-radius: var(--r2); font-size: .87rem; }
@@ -557,8 +559,10 @@ dialog[data-variant="timer"] { border-radius: 28px; }
   .optional-tick { visibility: hidden; }
   .analytics-section { padding: .75rem; }
   .metrics > div { padding: .65rem; }
-  .event-row { grid-template-columns: 1fr auto; gap: .55rem; padding: .7rem; }
-  .countdown { grid-column: 1 / -1; justify-self: start; font-size: .9rem; padding: .4rem .65rem; }
+  .event-row { grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; padding: .7rem; }
+  .event-row > .icon-button { grid-area: 1 / 2; }
+  .event-details { grid-column: 1 / -1; }
+  .countdown { justify-self: start; font-size: .9rem; padding: .4rem .65rem; }
   .admin-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-filters label:first-child { grid-column: 1 / -1; }
   .entity-card { padding: .72rem; }
